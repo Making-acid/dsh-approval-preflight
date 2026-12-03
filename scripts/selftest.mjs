@@ -261,6 +261,55 @@ ok('suspended-only hint points at resume', loneView.instruction.includes('prefli
 ok('suspended-only graph lists the node as resumable', loneView.resumable.join(',') === 'X')
 
 // ---------------------------------------------------------------------------
+console.log('panel approval releases a waiting call')
+
+const directInjected = []
+const directAgent = {
+  id: 'session-direct',
+  session: { snapshotEvents: () => [] },
+  status: 'running',
+  inject: (message) => directInjected.push({ kind: 'inject', message }),
+  followup: (message) => directInjected.push({ kind: 'followup', message })
+}
+const directState = createState({
+  logger: () => ({ info() {}, warn() {} }),
+  agents: { get: (id) => (id === directAgent.id ? directAgent : undefined) },
+  approval: { overrideOf: () => 'ask' }
+}, { approvalTimeoutSeconds: 0.4, nodeIdleSeconds: 60, maxNodes: 40, wakeOnGrant: true })
+directState.setGraph(directAgent, {
+  goal: '直接放行',
+  nodes: [
+    { id: 'A', title: '主线写入', effect: 'write', target: 'a.txt' },
+    { id: 'B', title: '补充执行', effect: 'execute', escalate: true }
+  ]
+})
+directState.approveNodes(directAgent.id, ['A'])
+directState.startNode(directAgent, 'A')
+directState.rememberCall({
+  agent: directAgent,
+  callId: 'd1',
+  name: 'pwsh',
+  arguments: { command: 'git push', sandbox_permissions: 'danger-full-access' }
+})
+const directStarted = Date.now()
+const pendingCall = directState.decideApproval({ agent: directAgent, toolName: 'pwsh', callId: 'd1' }, never)
+const directApproved = directState.approveNodes(directAgent.id, ['B'])
+const directOutcome = await pendingCall
+ok(`approval releases the waiting call immediately (${Date.now() - directStarted}ms)`, directOutcome === 'allowed-once' && Date.now() - directStarted < 300)
+equal('the covering node was approved', directApproved.approved.join(','), 'B')
+const releaseNotice = directInjected[directInjected.length - 1]
+ok('the release notice arrives as next-step context, not a queued prompt', releaseNotice.kind === 'inject')
+ok('the notice names the released call', releaseNotice.message.content[0].text.includes('直接放行'))
+
+// A plain approval while a turn is running is still delivered as context, never
+// as a next-turn queued prompt.
+const beforePlain = directInjected.length
+directState.appendGraph(directAgent, [{ id: 'C', title: '另一个写入', effect: 'write', target: 'c.txt' }])
+directState.approveNodes(directAgent.id, ['C'])
+ok('running-turn approval does not queue a prompt', directInjected.length === beforePlain + 1 && directInjected[directInjected.length - 1].kind === 'inject')
+directState.disposeAll()
+
+// ---------------------------------------------------------------------------
 console.log('log replay')
 
 function replayAgent(events) {

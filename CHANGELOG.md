@@ -4,6 +4,38 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [2.1.3] - 2026-12-03
+
+### Fixed
+
+- **The primary button label was invisible in themes whose brand accent is
+  near-white.** `批准` / `批准全部待批准` drew a solid `--dsw-alias-brand-primary`
+  fill with a hardcoded `#fff` label; under a white-ish accent (the dark wallpaper
+  theme does this) that is white-on-white, so the button showed as an empty white
+  pill. Primary buttons now use a tinted brand fill with brand-coloured text — the
+  same contrast pair the panel's status chips already use — so the label stays
+  readable in both light and dark themes.
+
+### Changed
+
+- **A panel approval answers a waiting request through the approval hook.** When a
+  call is already waiting for an approval that the running node does not cover,
+  approving a node that covers it (same impact, escalation when the call needs it)
+  releases that call immediately as `allowed-once`: no native-card round-trip, no
+  failed call, no retry. The notice names the call that was released.
+- **Approval notices no longer land in the Web UI's 待发送 queue.** While a turn is
+  running the notice is delivered as next-step context (`agent.inject`), which is
+  where the model reads it; a follow-up turn is only opened when the agent is idle
+  (or when the host predates `agent.status`). Previously every approval queued a
+  user-role prompt above the composer until the turn ended or Ctrl+Enter was pressed.
+
+### Tests
+
+- Self-test: the panel releases a waiting call in the same step, the notice arrives
+  as context, and the release is gated by impacts + escalation.
+- Contract test: the same flow through the real panel route and approval listener.
+- 87 logic + 57 host + 39 client checks.
+
 ## [2.1.2] - 2026-11-09
 
 Compatibility pass for the DSH 0.2.1 / 0.2.2 line (upstream latest: `0.2.2-rc.1`).

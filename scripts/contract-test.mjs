@@ -350,6 +350,49 @@ ok('suspended node resumes', (await tByName.get('preflight_node_start').execute(
 await tByName.get('preflight_node_end').execute({ id: 'A', success: true }, { agent: timeoutAgent, callId: 't-aend' })
 
 // ---------------------------------------------------------------------------
+// The panel answers a waiting request through the same approval hook: no queued
+// prompt, no native card, the call just continues.
+console.log('panel approval releases a waiting call')
+const directWired = fakeContext({ withWeb: true })
+const directAgent2 = fakeAgent('session-direct-wired')
+directWired.agents.set(directAgent2.id, directAgent2)
+apply(directWired.scope, { approvalTimeoutSeconds: 1, nodeIdleSeconds: 60 })
+const dByName = new Map(directWired.tools.map((tool) => [tool.name, tool]))
+const dRoute = directWired.routes[0]
+const dListener = directWired.listeners.get('approval/request')[0].listener
+const dPreExecute = directWired.listeners.get('tools/pre-execute')[0].listener
+async function dCall(endpoint, payload) {
+  const response = fakeResponse()
+  await dRoute.handler(
+    fakeRequest(`/dsh-approval-preflight/${endpoint}`, { type: 'client-request', rpcId: 'rpc-d', method: endpoint, payload }),
+    response
+  )
+  return JSON.parse(response.body).result
+}
+await dByName.get('preflight_graph').execute({
+  goal: 'direct',
+  nodes: [
+    { id: 'A', title: 'main', effect: 'write', target: 'a.txt' },
+    { id: 'E', title: 'exec', effect: 'execute', escalate: true, impacts: ['exec'] }
+  ]
+}, { agent: directAgent2, callId: 'd-graph' })
+await dCall('approve', { sessionId: directAgent2.id, nodeIds: ['A'] })
+await dByName.get('preflight_node_start').execute({ id: 'A' }, { agent: directAgent2, callId: 'd-start' })
+await dPreExecute({
+  agent: directAgent2, callId: 'd-exec', name: 'pwsh', arguments: { command: 'git push', sandbox_permissions: 'danger-full-access' }
+}, () => Promise.resolve('allow'))
+const followupsBefore = directAgent2.followups.length
+const dStarted = Date.now()
+const dWaiting = dListener({ agent: directAgent2, toolName: 'pwsh', callId: 'd-exec' }, () => new Promise(() => {}))
+const dApproved = await dCall('approve', { sessionId: directAgent2.id, nodeIds: ['E'] })
+ok('the covering node approves through the route', dApproved.ok === true && dApproved.value.approved.join(',') === 'E')
+const dOutcome = await dWaiting
+ok(`waiting call released by the panel (${Date.now() - dStarted}ms)`, dOutcome === 'allowed-once' && Date.now() - dStarted < 900)
+ok('release notice injected as context', directAgent2.injects.some((message) => message.content[0].text.includes('直接放行')))
+ok('release queues no follow-up turn', directAgent2.followups.length === followupsBefore)
+await dByName.get('preflight_node_end').execute({ id: 'A', success: true }, { agent: directAgent2, callId: 'd-end' })
+
+// ---------------------------------------------------------------------------
 console.log('degradation (no web carrier)')
 const headless = fakeContext({ withWeb: false })
 apply(headless.scope, {})

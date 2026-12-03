@@ -204,7 +204,11 @@ window.__ModuleLoader__.load({
 .dshap-actions{display:flex;align-items:center;gap:6px;margin-top:8px;}
 .dshap-btn{flex:0 0 auto;border-radius:8px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:11.5px;line-height:20px;padding:1px 10px;cursor:pointer;}
 .dshap-btn:hover{border-color:var(--dsw-alias-border-l2);}
-.dshap-btn[data-variant="primary"]{background:var(--dsw-alias-brand-primary);border-color:transparent;color:#fff;}
+/* Primary = tinted brand fill with brand-coloured text. Never a solid brand fill
+   with hardcoded white text: in some themes (e.g. a white-ish brand accent on a
+   dark wallpaper) that renders as white-on-white and the label disappears. */
+.dshap-btn[data-variant="primary"]{background:color-mix(in srgb,var(--dsw-alias-brand-primary) 20%,transparent);border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 55%,var(--dsw-alias-border-l1));color:var(--dsw-alias-brand-primary);font-weight:500;}
+.dshap-btn[data-variant="primary"]:hover{background:color-mix(in srgb,var(--dsw-alias-brand-primary) 30%,transparent);}
 .dshap-btn[data-variant="ghost"]{border-color:transparent;color:var(--dsw-alias-label-secondary);background:transparent;}
 .dshap-btn[disabled]{opacity:.45;cursor:default;}
 .dshap-spacer{flex:1 1 auto;}
