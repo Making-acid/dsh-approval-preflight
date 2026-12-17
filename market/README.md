@@ -18,6 +18,7 @@ The content to use is prepared in [`awesome-dsh-plugin-entry.yml`](awesome-dsh-p
 | 2026-10-30 | `check` (PR check) and `Submission gate` both **success**; gate verdict `Entries look good`. |
 | 2026-10-30 | **Merged** at `2026-10-30T17:04:42Z` (merge commit `0ab7948`); entry is live at `data/plugins/Making-acid__dsh-approval-preflight.yml`. |
 | 2026-11-09 | Released [`v2.1.2`](https://github.com/Making-acid/dsh-approval-preflight/releases/tag/v2.1.2) with the version-independent tarball `dsh-approval-preflight.tgz` (DSH 0.2.1/0.2.2 compatibility). The existing entry needs no new PR — it carries no version, and the market reads the repository. |
+| 2026-12-18 | Released [`v2.1.4`](https://github.com/Making-acid/dsh-approval-preflight/releases/tag/v2.1.4) (DSH 0.2.2-rc.5 compatibility pass; same tarball asset name). |
 
 ## Version updates after listing
 

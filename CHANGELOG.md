@@ -4,6 +4,39 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [2.1.4] - 2026-12-18
+
+Compatibility pass for DSH `0.2.2-rc.5` (DSH NEXT `2.0.24-next`).
+
+### Changed
+
+- `scripts/check-dsh.mjs` supports the new ASAR install layout
+  (`resources/app.asar`): plain Node cannot read inside the archive, so when it
+  detects an ASAR install it re-executes itself through `DSH_NODE_EXECUTABLE`
+  (default `DSH NEXT.exe`) with `ELECTRON_RUN_AS_NODE=1`. It also reads
+  `DSH_INSTALL_DIR` directly.
+
+### Verified against DSH 0.2.2-rc.5
+
+No API change was needed: all five tool definitions pass the 0.2.2-rc.5
+schema-subset validator; `approval/request` still returns an `ApprovalOutcome`
+(`allowed-once` / `rejected` / `cancelled` / `unavailable`) with the same request
+fields (`agent`, `toolName`, `callId`, `signal`, `displayReason`);
+`approval.overrideOf(session)` and `agents.get(sessionId)` are unchanged;
+`agent.inject(message)` and `agent.status` (used by 2.1.3) exist; `tools/pre-execute`,
+`tools/result` and `agent/disposed` (`{ agent }`) are unchanged;
+`webServer.register({ kind: 'prefix', path, handler })` and
+`connection.admit(request)` → `{ peer } | { rejection: 401 | 403 }` still back the
+panel channel; the Client half still gets
+`connection.rpc.call(channel, endpoint, payload)` over
+`window.__ModuleLoader__.load({ id, factory })`, and the
+`conversation.input.dock` / `shell.overlay` slot registrations
+(`{ name, id, order }`) are still accepted. Upgrade guides reviewed:
+`plugin-engines-dsh`, `conditional-tools` (no `system-prompt/assemble` tool
+filtering), `approval-projection-dependency` (not constructing ApprovalService),
+`webserver-index-peer` (no index rendering), `working-directory` (no cwd reads),
+`cordis-loader-entry-trees` (patch files unchanged).
+
 ## [2.1.3] - 2026-12-03
 
 ### Fixed

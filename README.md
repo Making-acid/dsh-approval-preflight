@@ -99,7 +99,7 @@ npm run test:dsh                 # 用本机 DSH 宿主自己的工具契约校�
 ## 兼容性
 
 - **DSH**：`engines.dsh` = `>=0.2.0-rc.2 <0.3.0-0`（DSH 0.2.1 起优先按该字段判断第三方插件兼容性）。
-  已在 `0.2.0-rc.2` 与 `0.2.2-rc.1` 的插件契约上逐项核对：工具注册契约、`approval/request` 瀑布、
+  已在 `0.2.0-rc.2` 与 `0.2.2-rc.5`（DSH NEXT 2.0.24-next）的插件契约上逐项核对：工具注册契约、`approval/request` 瀑布、
   `tools/pre-execute` / `tools/result` / `agent/disposed`、`webServer` 路由与 `connection.admit`、
   Client 的 `connection.rpc.call` 与 `slots` 注册形状都不需要改代码。
 - **Node**：插件代码 `>=20`；注意 DSH 0.2.2 起宿主自身要求 Node `>=24.9`。

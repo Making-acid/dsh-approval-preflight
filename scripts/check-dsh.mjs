@@ -2,65 +2,125 @@
 /**
  * DSH 契约检查（`npm run test:dsh`）。
  *
- * 用「本机 DSH 宿主自己的」`@deepseek-ai/dsh-tools` 校验本插件的五个模型侧工具，
- * 并用宿主自带的 semver 检查 `engines.dsh` 是否覆盖当前 DSH 版本。检查项与 Host
- * 在 `tools.register()` 时执行的完全一致，所以它能在升级 DSH 后第一时间回答
- * 「插件还能不能加载」，而不需要真的重启宿主。
+ * 用「本机 DSH 宿主自己的」`@deepseek-ai/dsh-tools` 校验本插件的模型侧工具，
+ * 并用宿主自带的 semver 检查 `engines.dsh` 是否覆盖当前 DSH 版本。检查项与
+ * Host 在 `tools.register()` 时执行的完全一致，所以它能在升级 DSH 后第一时间
+ * 回答「插件还能不能加载」，而不需要真的重启宿主。
  *
- * 另外校验 Bundle 清单本身：`dsh.bundle.patch` 指向的文件必须存在，`lib/version.js`
- * 的版本必须与 `package.json` 一致（selftest 也断言这一点）。
+ * 支持两种安装布局：
+ *  - 旧版解包目录 `resources/app`（普通 Node 可直接读取）；
+ *  - 新版 ASAR 归档 `resources/app.asar`（普通 Node 读不到归档内部，脚本会自动
+ *    用 `DSH_NODE_EXECUTABLE` / `DSH NEXT.exe` 以 `ELECTRON_RUN_AS_NODE=1`
+ *    重新执行自己，Electron 的 fs 支持 ASAR）。
  *
  * 只读取、不安装、不修改任何东西。找不到 DSH 安装（例如 CI）时报告 skipped
  * 并以 0 退出；加 `--require` 可让「找不到」也算失败。
  */
 
+import { spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const REQUIRED = process.argv.includes('--require')
+const SELF = fileURLToPath(import.meta.url)
 
 function readJson(file) {
   return JSON.parse(readFileSync(file, 'utf8'))
 }
 
-/** 从候选目录里找一份装了 @deepseek-ai/dsh-tools 的 node_modules。 */
-function locateDsh() {
+/** 候选安装根目录（app.asar / app 目录 / profile 目录）。 */
+function candidateInstallDirs() {
   const home = os.homedir()
-  const roots = [
-    process.env.DSH_APP_DIR,
-    process.env.DSH_PROFILE_DIR,
-    'C:\\Program Files\\DSH NEXT\\resources\\app',
-    'C:\\Program Files\\DSH\\resources\\app',
-    path.join(home, 'AppData', 'Local', 'Programs', 'DSH NEXT', 'resources', 'app')
-  ].filter((value) => typeof value === 'string' && value.length > 0)
-
+  const list = []
+  for (const value of [process.env.DSH_INSTALL_DIR, process.env.DSH_APP_DIR, process.env.DSH_PROFILE_DIR]) {
+    if (typeof value === 'string' && value.length > 0) list.push(value)
+  }
+  const resources = [
+    'C:\\Program Files\\DSH NEXT\\resources',
+    'C:\\Program Files\\DSH\\resources',
+    path.join(home, 'AppData', 'Local', 'Programs', 'DSH NEXT', 'resources')
+  ]
+  for (const base of resources) {
+    list.push(path.join(base, 'app.asar'))
+    list.push(path.join(base, 'app'))
+  }
   const profiles = path.join(home, '.dsh', 'profiles')
   if (existsSync(profiles)) {
     for (const name of readdirSync(profiles)) {
-      roots.push(path.join(profiles, name))
-      roots.push(path.join(profiles, name, 'node_modules'))
+      list.push(path.join(profiles, name))
+      list.push(path.join(profiles, name, 'node_modules'))
     }
   }
+  return list
+}
 
-  for (const root of roots) {
-    for (const base of [path.join(root, 'node_modules'), root]) {
-      const toolsDir = path.join(base, '@deepseek-ai', 'dsh-tools')
-      const manifest = path.join(toolsDir, 'package.json')
-      if (!existsSync(manifest)) continue
-      const ownManifest = path.join(base, '@deepseek-ai', 'dsh', 'package.json')
-      return {
-        base,
-        toolsDir,
-        manifest,
-        coreManifest: existsSync(ownManifest) ? ownManifest : manifest
-      }
+/** 该路径是否是一个 ASAR 归档（普通 Node 的 fs 读不到它内部）。 */
+function isAsarContainer(dir) {
+  if (/\.asar(?:$|[\\/])/i.test(dir)) return true
+  try {
+    return existsSync(dir) && statSync(dir).isFile()
+  } catch {
+    return false
+  }
+}
+
+function probeInstall(dir) {
+  for (const base of [path.join(dir, 'node_modules'), dir]) {
+    const toolsDir = path.join(base, '@deepseek-ai', 'dsh-tools')
+    const manifest = path.join(toolsDir, 'package.json')
+    if (!existsSync(manifest)) continue
+    const ownManifest = path.join(base, '@deepseek-ai', 'dsh', 'package.json')
+    return {
+      base,
+      toolsDir,
+      manifest,
+      coreManifest: existsSync(ownManifest) ? ownManifest : manifest
     }
   }
   return undefined
+}
+
+/** 从候选目录里找一份装了 @deepseek-ai/dsh-tools 的 node_modules。 */
+function locateDsh() {
+  for (const dir of candidateInstallDirs()) {
+    if (isAsarContainer(dir)) {
+      if (!process.versions.electron) return { needsAsarRuntime: true, installDir: dir }
+      const found = probeInstall(dir)
+      if (found) return found
+      continue
+    }
+    const found = probeInstall(dir)
+    if (found) return found
+  }
+  return undefined
+}
+
+/** 普通 Node 读不了 ASAR：借 DSH 的 Electron 运行时重新执行本脚本。 */
+function reexecUnderElectron(installDir) {
+  if (process.env.DSH_CHECK_REEXEC === '1') return undefined
+  const candidates = [
+    process.env.DSH_NODE_EXECUTABLE,
+    'C:\\Program Files\\DSH NEXT\\DSH NEXT.exe',
+    'C:\\Program Files\\DSH\\DSH.exe',
+    path.join(os.homedir(), 'AppData', 'Local', 'Programs', 'DSH NEXT', 'DSH NEXT.exe')
+  ].filter((value) => typeof value === 'string' && value.length > 0 && existsSync(value))
+  const exe = candidates[0]
+  if (exe === undefined) return undefined
+  const result = spawnSync(exe, [SELF, ...process.argv.slice(2)], {
+    stdio: 'inherit',
+    env: {
+      ...process.env,
+      ELECTRON_RUN_AS_NODE: '1',
+      DSH_CHECK_REEXEC: '1',
+      DSH_INSTALL_DIR: installDir,
+      DSH_NODE_EXECUTABLE: exe
+    }
+  })
+  return result.status === null ? 1 : result.status
 }
 
 /** 读取宿主自带或全局可解析的 semver；拿不到时返回 undefined。 */
@@ -68,7 +128,8 @@ function loadSemver(dsh) {
   const anchors = [dsh.coreManifest, dsh.manifest, path.join(ROOT, 'package.json')]
   for (const anchor of anchors) {
     try {
-      return createRequire(anchor)('semver')
+      const require = createRequire(anchor)
+      return require('semver')
     } catch {
       /* 试下一个锚点 */
     }
@@ -131,9 +192,16 @@ async function main() {
 
   // 3. 用宿主自己的契约校验工具定义。
   const dsh = locateDsh()
+  if (dsh?.needsAsarRuntime) {
+    const status = reexecUnderElectron(dsh.installDir)
+    if (status !== undefined) process.exit(status)
+    console.log('[dsh-check] DSH 安装在 ASAR 归档里，普通 Node 读不到内部；请设置 DSH_NODE_EXECUTABLE 指向 DSH 的 Electron 可执行文件后重试')
+    if (REQUIRED) process.exitCode = 1
+    return
+  }
   if (dsh === undefined) {
     console.log('[dsh-check] 未找到本机 DSH 安装，跳过契约检查（CI 环境可忽略；需要强制时报 --require）')
-    console.log('[dsh-check] 可设置 DSH_APP_DIR 指向 DSH 的 resources/app 目录')
+    console.log('[dsh-check] 可设置 DSH_INSTALL_DIR 指向 DSH 的 app.asar 或 resources/app 目录')
     if (REQUIRED) process.exitCode = 1
     return
   }
